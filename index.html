@@ -176,7 +176,6 @@
   let currentUser = null;
   let unsubscribeSnapshot = null;
 
-  // Элементы UI синхронизации
   const syncDot = document.getElementById('sync-dot');
   const syncText = document.getElementById('sync-text');
 
@@ -186,7 +185,6 @@
     else { syncDot.className = 'sync-dot'; syncText.textContent = 'Локально'; }
   }
 
-  // Глобальные функции для HTML-кнопок
   window.signInWithGoogle = () => {
     signInWithPopup(auth, provider).catch(err => alert('Ошибка входа: ' + err.message));
   };
@@ -194,7 +192,6 @@
     signOut(auth);
   };
 
-  // Следим за состоянием авторизации
   onAuthStateChanged(auth, (user) => {
     if (user) {
       currentUser = user;
@@ -212,20 +209,16 @@
     }
   });
 
-  // Синхронизация с Firestore
   function startCloudSync() {
     if (!currentUser) return;
     const entriesRef = collection(db, 'users', currentUser.uid, 'entries');
 
-    // Слушаем изменения в облаке в реальном времени
     unsubscribeSnapshot = onSnapshot(query(entriesRef), (snapshot) => {
       const cloudEntries = [];
       snapshot.forEach(doc => cloudEntries.push(doc.data()));
       
-      // Сохраняем в локальную память (localStorage)
       localStorage.setItem('bp_entries_v1', JSON.stringify(cloudEntries));
       
-      // Перерисовываем список, если открыта вкладка
       if (document.getElementById('view-list').style.display === 'block') {
         window.renderList();
       }
@@ -236,7 +229,6 @@
     });
   }
 
-  // Функции для отправки изменений в облако
   window.syncEntryToCloud = async (entry) => {
     if (!currentUser) return;
     try {
@@ -249,12 +241,6 @@
     try {
       await deleteDoc(doc(db, 'users', currentUser.uid, 'entries', id));
     } catch(e) { console.error("Delete error:", e); }
-  };
-
-  window.clearCloudEntries = async () => {
-    if (!currentUser) return;
-    // (В реальном проекте тут нужно удалять по одному, но для простоты перезапишем пустым массивом)
-    // На самом деле onSnapshot сам подтянет пустоту, если мы удалим локальные и не будем мешать.
   };
 </script>
 
@@ -436,7 +422,7 @@ async function saveEntry(){
     }
     entries[idx] = updated;
     saveEntries(entries);
-    if(window.syncEntryToCloud) window.syncEntryToCloud(updated); // Отправляем в облако
+    if(window.syncEntryToCloud) window.syncEntryToCloud(updated);
     
     hint.textContent = '✅ Обновлено' + (wantWeather?' (с погодой)':'');
     resetForm();
@@ -464,7 +450,7 @@ async function saveEntry(){
   }
   entries.push(entry);
   saveEntries(entries);
-  if(window.syncEntryToCloud) window.syncEntryToCloud(entry); // Отправляем в облако
+  if(window.syncEntryToCloud) window.syncEntryToCloud(entry);
 
   hint.textContent = '✅ Сохранено' + (entry.weather?' (с погодой)':' (без погоды)');
   document.getElementById('in-sys').value='';
@@ -479,7 +465,7 @@ function deleteEntry(id){
   if(!confirm('Удалить эту запись?')) return;
   const entries = loadEntries().filter(x=>x.id!==id);
   saveEntries(entries);
-  if(window.deleteEntryFromCloud) window.deleteEntryFromCloud(id); // Удаляем из облака
+  if(window.deleteEntryFromCloud) window.deleteEntryFromCloud(id);
   if(editingId===id) resetForm();
   renderList();
 }
@@ -561,4 +547,147 @@ window.renderList = function(){
 function applyCellStyle(ws, r, c, bgColor){
   const addr = XLSX.utils.encode_cell({r, c});
   if(!ws[addr]) ws[addr] = {v:''};
-  ws[addr].s = { fill: { patternType: 'solid', fgColor: { rgb:
+  ws[addr].s = { fill: { patternType: 'solid', fgColor: { rgb: bgColor } } };
+}
+
+function exportXlsx(){
+  const s = loadSettings();
+  const entries = loadEntries().sort((a,b)=> a.datetime.localeCompare(b.datetime));
+  if(!entries.length){ alert('Нет данных для экспорта'); return; }
+
+  /* ---------- Лист «Данные» ---------- */
+  const header = ['Дата','Верхнее','Нижнее','Пульс','Смена','Вахта','Оценка','Темп. мин, °C','Темп. макс, °C','Осадки, мм','Атм. давл., мм рт. ст.','Заметка'];
+  const aoa1 = [header];
+  const entryMap1 = [null];
+
+  for(const e of entries){
+    const lvl = entryLevel(e, s);
+    const pMm = getPressureMmHg(e.weather) ?? '';
+    aoa1.push([
+      e.datetime.replace('T',' '),
+      e.sys ?? '', e.dia ?? '', e.pulse ?? '',
+      e.shift==='day'?'День':e.shift==='night'?'Ночь':'',
+      e.vakhta==='work'?'Работа':e.vakhta==='off'?'Отдых':'',
+      levelText(lvl),
+      e.weather?.tmin ?? '', e.weather?.tmax ?? '',
+      e.weather?.precip ?? '', pMm,
+      e.note || ''
+    ]);
+    entryMap1.push(e);
+  }
+  const ws1 = XLSX.utils.aoa_to_sheet(aoa1);
+
+  for(let C=0; C<header.length; C++){
+    const addr = XLSX.utils.encode_cell({r:0, c:C});
+    if(!ws1[addr]) ws1[addr] = {v: header[C]};
+    ws1[addr].s = { fill: { patternType: 'solid', fgColor: { rgb: 'FFE5E7EB' } }, font: { bold: true } };
+  }
+  for(let R=1; R<aoa1.length; R++){
+    const e = entryMap1[R];
+    if(!e) continue;
+    const sysLvl = classifySys(e.sys, s.sys);
+    const diaLvl = classifyDia(e.dia, s.dia);
+    const pulseLvl = classifyPulse(e.pulse, s.pulse);
+    if(sysLvl!=null) applyCellStyle(ws1, R, 1, excelColor(sysLvl));
+    if(diaLvl!=null) applyCellStyle(ws1, R, 2, excelColor(diaLvl));
+    if(pulseLvl!=null) applyCellStyle(ws1, R, 3, excelColor(pulseLvl));
+  }
+  ws1['!cols'] = [{wch:17},{wch:9},{wch:9},{wch:7},{wch:8},{wch:9},{wch:9},{wch:11},{wch:11},{wch:10},{wch:18},{wch:20}];
+
+  /* ---------- Лист «По вахтам» ---------- */
+  const aoa2 = [['Дата','Верхнее','Нижнее','Пульс','Темп.мин','Темп.макс','Осадки','Атм.давл., мм рт. ст.']];
+  const entryMap2 = [null];
+  let lastGroup = null;
+  for(const e of entries){
+    const v = e.vakhta==='work'?'Работа':e.vakhta==='off'?'Отдых':'Без вахты';
+    const d = new Date(e.datetime);
+    const mkey = `${v} · ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+    if(mkey!==lastGroup){ aoa2.push([]); entryMap2.push(null); aoa2.push([mkey]); entryMap2.push(null); lastGroup=mkey; }
+    const pMm = getPressureMmHg(e.weather) ?? '';
+    aoa2.push([
+      e.datetime.replace('T',' '),
+      e.sys ?? '', e.dia ?? '', e.pulse ?? '',
+      e.weather?.tmin ?? '', e.weather?.tmax ?? '',
+      e.weather?.precip ?? '', pMm
+    ]);
+    entryMap2.push(e);
+  }
+  const ws2 = XLSX.utils.aoa_to_sheet(aoa2);
+
+  for(let C=0; C<8; C++){
+    const addr = XLSX.utils.encode_cell({r:0, c:C});
+    if(!ws2[addr]) ws2[addr] = {v: aoa2[0][C]};
+    ws2[addr].s = { fill: { patternType: 'solid', fgColor: { rgb: 'FFE5E7EB' } }, font: { bold: true } };
+  }
+  for(let R=1; R<aoa2.length; R++){
+    const e = entryMap2[R];
+    if(!e) continue;
+    const sysLvl = classifySys(e.sys, s.sys);
+    const diaLvl = classifyDia(e.dia, s.dia);
+    const pulseLvl = classifyPulse(e.pulse, s.pulse);
+    if(sysLvl!=null) applyCellStyle(ws2, R, 1, excelColor(sysLvl));
+    if(diaLvl!=null) applyCellStyle(ws2, R, 2, excelColor(diaLvl));
+    if(pulseLvl!=null) applyCellStyle(ws2, R, 3, excelColor(pulseLvl));
+  }
+  ws2['!cols'] = [{wch:17},{wch:9},{wch:9},{wch:7},{wch:10},{wch:10},{wch:9},{wch:18}];
+
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws1, 'Данные');
+  XLSX.utils.book_append_sheet(wb, ws2, 'По вахтам');
+  const fname = `Давление_${new Date().toISOString().slice(0,10)}.xlsx`;
+  XLSX.writeFile(wb, fname);
+}
+
+function clearAll(){
+  if(confirm('Удалить все записи? Это необратимо.')){
+    localStorage.removeItem(DB_KEY);
+    resetForm();
+    renderList();
+  }
+}
+
+/* ================= НАСТРОЙКИ ================= */
+function fillSettingsForm(){
+  const s = loadSettings();
+  const map = {
+    's-sys-low':s.sys.low,'s-sys-norm':s.sys.norm,'s-sys-elev':s.sys.elev,'s-sys-high':s.sys.high,
+    's-dia-low':s.dia.low,'s-dia-norm':s.dia.norm,'s-dia-elev':s.dia.elev,'s-dia-high':s.dia.high,
+    's-p-low':s.pulse.low,'s-p-norm':s.pulse.norm,'s-p-high':s.pulse.high,
+    's-lat': (s.coords && s.coords.lat!=null)?s.coords.lat:'',
+    's-lon': (s.coords && s.coords.lon!=null)?s.coords.lon:''
+  };
+  for(const id in map){ const el=document.getElementById(id); if(el) el.value = map[id]; }
+}
+function saveSettings(){
+  const g = id=>parseFloat(document.getElementById(id).value);
+  const latVal = g('s-lat');
+  const lonVal = g('s-lon');
+  const s = {
+    sys:{low:g('s-sys-low'),norm:g('s-sys-norm'),elev:g('s-sys-elev'),high:g('s-sys-high')},
+    dia:{low:g('s-dia-low'),norm:g('s-dia-norm'),elev:g('s-dia-elev'),high:g('s-dia-high')},
+    pulse:{low:g('s-p-low'),norm:g('s-p-norm'),high:g('s-p-high')},
+    coords: { lat: isNaN(latVal)?null:latVal, lon: isNaN(lonVal)?null:lonVal }
+  };
+  saveSettingsStore(s);
+  document.getElementById('settings-hint').textContent='✅ Настройки сохранены';
+  setTimeout(()=>document.getElementById('settings-hint').textContent='',2000);
+  renderList();
+}
+
+/* ================= ВКЛАДКИ ================= */
+function showTab(name){
+  for(const t of ['add','list','settings']){
+    document.getElementById('view-'+t).style.display = t===name?'block':'none';
+    document.getElementById('tab-'+t).classList.toggle('active', t===name);
+  }
+  if(name==='list') renderList();
+  if(name==='settings') fillSettingsForm();
+}
+
+/* ================= СТАРТ ================= */
+fillSettingsForm();
+resetForm();
+showTab('add');
+</script>
+</body>
+</html>
