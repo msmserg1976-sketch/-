@@ -8,8 +8,7 @@
 <style>
   :root{
     --bg:#f5f7fa; --card:#fff; --text:#1f2937; --muted:#6b7280;
-    --green:#16a34a; --yellow:#eab308; --orange:#f97316; --red:#dc2626; --blue:#2563eb;
-    --low:#0ea5e9;
+    --green:#16a34a; --yellow:#eab308; --red:#dc2626; --blue:#2563eb;
   }
   *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
   body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;background:var(--bg);color:var(--text);padding-bottom:70px}
@@ -130,21 +129,16 @@
       <h2>Пороги цвета — верхнее (сист.)</h2>
       <div class="settings-grid">
         <div><label>Низкое, ниже</label><input type="number" id="s-sys-low" value="100"></div>
-        <div><label>Норма до (вкл.)</label><input type="number" id="s-sys-norm" value="129"></div>
-        <div><label>Повыш. до (вкл.)</label><input type="number" id="s-sys-elev" value="139"></div>
         <div><label>Высокое, от</label><input type="number" id="s-sys-high" value="140"></div>
       </div>
       <h2 style="margin-top:14px">Пороги цвета — нижнее (диаст.)</h2>
       <div class="settings-grid">
         <div><label>Низкое, ниже</label><input type="number" id="s-dia-low" value="60"></div>
-        <div><label>Норма до (вкл.)</label><input type="number" id="s-dia-norm" value="84"></div>
-        <div><label>Повыш. до (вкл.)</label><input type="number" id="s-dia-elev" value="89"></div>
         <div><label>Высокое, от</label><input type="number" id="s-dia-high" value="90"></div>
       </div>
       <h2 style="margin-top:14px">Пульс</h2>
       <div class="settings-grid">
         <div><label>Низкий, ниже</label><input type="number" id="s-p-low" value="60"></div>
-        <div><label>Норма до (вкл.)</label><input type="number" id="s-p-norm" value="90"></div>
         <div><label>Высокий, от</label><input type="number" id="s-p-high" value="100"></div>
       </div>
       <button class="primary" onclick="saveSettings()">Сохранить настройки</button>
@@ -161,9 +155,8 @@
       <div class="card" style="margin-top:10px">
         <h2>Цвета</h2>
         <div style="font-size:13px;line-height:2">
-          <span class="pill" style="background:var(--low)">Низкое</span> —
+          <span class="pill" style="background:var(--yellow);color:#000">Низкое</span> —
           <span class="pill" style="background:var(--green)">Норма</span> —
-          <span class="pill" style="background:var(--yellow);color:#000">Повышенное</span> —
           <span class="pill" style="background:var(--red)">Высокое</span>
         </div>
         <div class="hint">Каждый показатель красится отдельно. Полоса слева — по худшему из трёх.</div>
@@ -287,9 +280,9 @@ const DB_KEY = 'bp_entries_v1';
 const SET_KEY = 'bp_settings_v1';
 
 const DEFAULT_SETTINGS = {
-  sys: {low:100, norm:129, elev:139, high:140},
-  dia: {low:60, norm:84, elev:89, high:90},
-  pulse: {low:60, norm:90, high:100},
+  sys: {low:100, high:140},
+  dia: {low:60, high:90},
+  pulse: {low:60, high:100},
   coords: {lat: null, lon: null}
 };
 
@@ -299,24 +292,24 @@ function loadSettings(){ try{return {...DEFAULT_SETTINGS, ...JSON.parse(localSto
 function saveSettingsStore(s){ localStorage.setItem(SET_KEY, JSON.stringify(s)) }
 
 /* ================= ЦВЕТА ================= */
-function classifySys(v,s){ if(v==null||v==='')return null; if(v<s.low)return 0; if(v<=s.norm)return 1; if(v<=s.elev)return 2; return 3; }
-function classifyDia(v,s){ if(v==null||v==='')return null; if(v<s.low)return 0; if(v<=s.norm)return 1; if(v<=s.elev)return 2; return 3; }
-function classifyPulse(v,s){ if(v==null||v==='')return null; if(v<s.low)return 0; if(v<=s.norm)return 1; return 2; }
+// 0=Низкое, 1=Норма, 2=Высокое
+function classifySys(v,s){ if(v==null||v==='')return null; if(v<s.low)return 0; if(v>=s.high)return 2; return 1; }
+function classifyDia(v,s){ if(v==null||v==='')return null; if(v<s.low)return 0; if(v>=s.high)return 2; return 1; }
+function classifyPulse(v,s){ if(v==null||v==='')return null; if(v<s.low)return 0; if(v>=s.high)return 2; return 1; }
 
 function worstLevel(levels){
   const arr = levels.filter(x=>x!==null);
   if(!arr.length) return null;
-  if(arr.includes(3)) return 3;
-  if(arr.includes(0)) return 0;
-  if(arr.includes(2)) return 2;
-  return 1;
+  if(arr.includes(2)) return 2; // Высокое важнее
+  if(arr.includes(0)) return 0; // Низкое
+  return 1; // Норма
 }
-function levelColor(lvl){ return ['#0ea5e9','#16a34a','#eab308','#dc2626'][lvl] || '#9ca3af'; }
-function levelText(lvl){ return ['Низкое','Норма','Повыш.','Высокое'][lvl] || '—'; }
+function levelColor(lvl){ return ['#eab308','#16a34a','#dc2626'][lvl] || '#9ca3af'; }
+function levelText(lvl){ return ['Низкое','Норма','Высокое'][lvl] || '—'; }
 function entryLevel(e, s){
   return worstLevel([classifySys(e.sys,s.sys), classifyDia(e.dia,s.dia), classifyPulse(e.pulse,s.pulse)]);
 }
-const EXCEL_COLORS = {0:'FF0EA5E9', 1:'FF16A34A', 2:'FFEAB308', 3:'FFDC2626'};
+const EXCEL_COLORS = {0:'FFEAB308', 1:'FF16A34A', 2:'FFDC2626'};
 function excelColor(lvl){ return EXCEL_COLORS[lvl] || 'FFFFFFFF'; }
 
 /* ================= ПОГОДА ================= */
@@ -686,9 +679,9 @@ function clearAll(){
 function fillSettingsForm(){
   const s = loadSettings();
   const map = {
-    's-sys-low':s.sys.low,'s-sys-norm':s.sys.norm,'s-sys-elev':s.sys.elev,'s-sys-high':s.sys.high,
-    's-dia-low':s.dia.low,'s-dia-norm':s.dia.norm,'s-dia-elev':s.dia.elev,'s-dia-high':s.dia.high,
-    's-p-low':s.pulse.low,'s-p-norm':s.pulse.norm,'s-p-high':s.pulse.high,
+    's-sys-low':s.sys.low,'s-sys-high':s.sys.high,
+    's-dia-low':s.dia.low,'s-dia-high':s.dia.high,
+    's-p-low':s.pulse.low,'s-p-high':s.pulse.high,
     's-lat': (s.coords && s.coords.lat!=null)?s.coords.lat:'',
     's-lon': (s.coords && s.coords.lon!=null)?s.coords.lon:''
   };
@@ -699,9 +692,9 @@ function saveSettings(){
   const latVal = g('s-lat');
   const lonVal = g('s-lon');
   const s = {
-    sys:{low:g('s-sys-low'),norm:g('s-sys-norm'),elev:g('s-sys-elev'),high:g('s-sys-high')},
-    dia:{low:g('s-dia-low'),norm:g('s-dia-norm'),elev:g('s-dia-elev'),high:g('s-dia-high')},
-    pulse:{low:g('s-p-low'),norm:g('s-p-norm'),high:g('s-p-high')},
+    sys:{low:g('s-sys-low'), high:g('s-sys-high')},
+    dia:{low:g('s-dia-low'), high:g('s-dia-high')},
+    pulse:{low:g('s-p-low'), high:g('s-p-high')},
     coords: { lat: isNaN(latVal)?null:latVal, lon: isNaN(lonVal)?null:lonVal }
   };
   saveSettingsStore(s);
