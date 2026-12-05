@@ -150,6 +150,25 @@
       <button class="primary" onclick="saveSettings()">Сохранить настройки</button>
       <div class="hint" id="settings-hint"></div>
     </div>
+
+    <div class="card">
+      <h2>Координаты для погоды</h2>
+      <div class="row">
+        <div><label>Широта</label><input type="number" step="0.0001" id="s-lat" placeholder="55.7558"></div>
+        <div><label>Долгота</label><input type="number" step="0.0001" id="s-lon" placeholder="37.6173"></div>
+      </div>
+      <div class="hint">Если заполнено — погода берётся по этим координатам, иначе по GPS.</div>
+      <div class="card" style="margin-top:10px">
+        <h2>Цвета</h2>
+        <div style="font-size:13px;line-height:2">
+          <span class="pill" style="background:var(--low)">Низкое</span> —
+          <span class="pill" style="background:var(--green)">Норма</span> —
+          <span class="pill" style="background:var(--yellow);color:#000">Повышенное</span> —
+          <span class="pill" style="background:var(--red)">Высокое</span>
+        </div>
+        <div class="hint">Каждый показатель красится отдельно. Полоса слева — по худшему из трёх.</div>
+      </div>
+    </div>
   </section>
 </main>
 
@@ -669,17 +688,21 @@ function fillSettingsForm(){
   const map = {
     's-sys-low':s.sys.low,'s-sys-norm':s.sys.norm,'s-sys-elev':s.sys.elev,'s-sys-high':s.sys.high,
     's-dia-low':s.dia.low,'s-dia-norm':s.dia.norm,'s-dia-elev':s.dia.elev,'s-dia-high':s.dia.high,
-    's-p-low':s.pulse.low,'s-p-norm':s.pulse.norm,'s-p-high':s.pulse.high
+    's-p-low':s.pulse.low,'s-p-norm':s.pulse.norm,'s-p-high':s.pulse.high,
+    's-lat': (s.coords && s.coords.lat!=null)?s.coords.lat:'',
+    's-lon': (s.coords && s.coords.lon!=null)?s.coords.lon:''
   };
   for(const id in map){ const el=document.getElementById(id); if(el) el.value = map[id]; }
 }
 function saveSettings(){
   const g = id=>parseFloat(document.getElementById(id).value);
+  const latVal = g('s-lat');
+  const lonVal = g('s-lon');
   const s = {
     sys:{low:g('s-sys-low'),norm:g('s-sys-norm'),elev:g('s-sys-elev'),high:g('s-sys-high')},
     dia:{low:g('s-dia-low'),norm:g('s-dia-norm'),elev:g('s-dia-elev'),high:g('s-dia-high')},
     pulse:{low:g('s-p-low'),norm:g('s-p-norm'),high:g('s-p-high')},
-    coords: loadSettings().coords
+    coords: { lat: isNaN(latVal)?null:latVal, lon: isNaN(lonVal)?null:lonVal }
   };
   saveSettingsStore(s);
   document.getElementById('settings-hint').textContent='✅ Настройки сохранены';
